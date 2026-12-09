@@ -14,9 +14,9 @@ const { Readable } = require('node:stream');
 
 // --- Configuração do TTS (OpenRouter) ---
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/audio/speech';
-const TTS_MODEL = 'google/gemini-3.8-flash-lite-tts';
-// As vozes do Gemini não são por idioma: o idioma é detectado do texto e guiado por TTS_INSTRUCTIONS.
-const TTS_VOICE = 'Kore'; // voz do Gemini (Fale em português brasileiro — ver TTS_INSTRUCTIONS abaixo)
+const TTS_MODEL = 'qwen/qwen-audio-3.1-tts-flash';
+// Voz brasileira do Qwen-Audio-3.1-TTS Flash (equivalente pt-BR à Kore usada no Gemini).
+const TTS_VOICE = 'qwen-audio-3.1-tts-flash-aurora_pt_br'; // voz em português brasileiro do Qwen
 const TTS_INSTRUCTIONS = 'Fale em português brasileiro (pt-BR), com pronúncia natural e clara.';
 const MAX_CHARS_PER_REQUEST = 700;
 
