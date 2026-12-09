@@ -14,10 +14,22 @@ const { Readable } = require('node:stream');
 
 // --- Configuração do TTS (OpenRouter) ---
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/audio/speech';
-const TTS_MODEL = 'qwen/qwen-audio-3.1-tts-flash';
-// Voz brasileira do Qwen-Audio-3.1-TTS Flash (equivalente pt-BR à Kore usada no Gemini).
-const TTS_VOICE = 'qwen-audio-3.1-tts-flash-aurora_pt_br'; // voz em português brasileiro do Qwen
-const TTS_INSTRUCTIONS = 'Fale em português brasileiro (pt-BR), com pronúncia natural e clara.';
+// Modelos tentados em ordem: o padrão é o Fish Audio gratuito; se ele falhar
+// (rate limit do free, indisponibilidade etc.), cai pro modelo anterior.
+const TTS_MODELS = [
+    {
+        model: 'fish-audio/s3-pro:free',
+        // Sem voice/instructions: o endpoint não publica lista de vozes
+        // e usa a voz padrão do modelo (omitir; string vazia é rejeitada).
+        // A língua é detectada do texto, então pt-BR sai naturalmente.
+    },
+    {
+        model: 'qwen/qwen-audio-3.1-tts-flash',
+        // Voz brasileira do Qwen-Audio-3.1-TTS Flash (equivalente pt-BR à Kore usada no Gemini).
+        voice: 'qwen-audio-3.1-tts-flash-aurora_pt_br',
+        instructions: 'Fale em português brasileiro (pt-BR), com pronúncia natural e clara.',
+    },
+];
 const MAX_CHARS_PER_REQUEST = 700;
 
 // Estado por servidor: conexão de voz, player e fila de falas
@@ -51,38 +63,52 @@ function splitText(text, max = MAX_CHARS_PER_REQUEST) {
     return parts.filter(Boolean);
 }
 
-// Pede o áudio (PCM s16le) de um trecho de texto ao OpenRouter
+// Pede o áudio (PCM s16le) de um trecho de texto ao OpenRouter.
+// Tenta os modelos de TTS_MODELS em ordem até um responder com áudio.
 async function fetchSpeechPcm(text) {
     const apiKey = process.env.OPENROUTER_KEY || process.env.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error('OPENROUTER_KEY não encontrada no .env');
 
-    const response = await fetch(OPENROUTER_URL, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            model: TTS_MODEL,
-            input: text,
-            voice: TTS_VOICE,
-            instructions: TTS_INSTRUCTIONS,
-            response_format: 'pcm',
-        }),
-    });
+    let lastError;
+    for (const [index, { model, voice, instructions }] of TTS_MODELS.entries()) {
+        try {
+            const response = await fetch(OPENROUTER_URL, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    model,
+                    input: text,
+                    ...(voice ? { voice } : {}),
+                    ...(instructions ? { instructions } : {}),
+                    response_format: 'pcm',
+                }),
+            });
 
-    if (!response.ok) {
-        const body = (await response.text()).slice(0, 300);
-        throw new Error(`OpenRouter TTS falhou (${response.status}): ${body}`);
+            if (!response.ok) {
+                const body = (await response.text()).slice(0, 300);
+                throw new Error(`OpenRouter TTS (${model}) falhou (${response.status}): ${body}`);
+            }
+
+            const pcm = Buffer.from(await response.arrayBuffer());
+            if (pcm.length === 0) throw new Error(`OpenRouter TTS (${model}) retornou áudio vazio`);
+
+            // A taxa vem no Content-Type: audio/pcm;rate=24000;channels=1
+            const rate = Number(/rate=(\d+)/.exec(response.headers.get('content-type') || '')?.[1]) || 24000;
+            return { pcm, rate };
+        } catch (err) {
+            lastError = err;
+            const next = TTS_MODELS[index + 1];
+            console.error(`[falar] ${model} falhou:${next ? ` tentando ${next.model} em seguida.` : ''}`, err.message);
+        }
     }
-
-    // A taxa vem no Content-Type: audio/pcm;rate=24000;channels=1
-    const rate = Number(/rate=(\d+)/.exec(response.headers.get('content-type') || '')?.[1]) || 24000;
-    return { pcm: Buffer.from(await response.arrayBuffer()), rate };
+    throw lastError;
 }
 
 // O player do Discord quer PCM s16le a 48kHz estéreo;
-// o TTS entrega mono (24kHz), então reamostramos e duplicamos o canal.
+// o TTS entrega mono (na taxa do header), então reamostramos e duplicamos o canal.
 function to48kStereo(pcm, inputRate) {
     const mono = new Int16Array(Math.floor(pcm.length / 2));
     for (let i = 0; i < mono.length; i++) mono[i] = pcm.readInt16LE(i * 2);
