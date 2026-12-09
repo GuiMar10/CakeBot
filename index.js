@@ -1,5 +1,11 @@
 const { Client, GatewayIntentBits, Collection, Events } = require('discord.js');
-const { token } = require('./config.json');
+require('dotenv').config();
+
+const token = process.env.TOKEN;
+if (!token) {
+    console.error('Missing TOKEN environment variable. Set it in .env locally or in Railway Variables.');
+    process.exit(1);
+}
 const fs = require('node:fs');
 const path = require('node:path');
 const client = new Client({

@@ -1,5 +1,13 @@
 const { REST, Routes } = require('discord.js');
-const { clientId, guildId, token } = require('./config.json');
+require('dotenv').config();
+
+const token = process.env.TOKEN;
+const clientId = process.env.CLIENT_ID;
+const guildId = process.env.GUILD_ID;
+if (!token || !clientId || !guildId) {
+    console.error('Missing TOKEN, CLIENT_ID or GUILD_ID environment variable. Set them in .env locally or in Railway Variables.');
+    process.exit(1);
+}
 const fs = require('node:fs');
 const path = require('node:path');
 
