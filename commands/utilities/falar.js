@@ -14,8 +14,10 @@ const { Readable } = require('node:stream');
 
 // --- Configuração do TTS (OpenRouter) ---
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/audio/speech';
-const TTS_MODEL = 'microsoft/mai-voice-2.1-flash';
-const TTS_VOICE = 'pt-BR-Luana:MAI-Voice-2.1-Flash'; // voz em português brasileiro
+const TTS_MODEL = 'google/gemini-3.8-flash-lite-tts';
+// As vozes do Gemini não são por idioma: o idioma é detectado do texto e guiado por TTS_INSTRUCTIONS.
+const TTS_VOICE = 'Kore'; // voz do Gemini (Fale em português brasileiro — ver TTS_INSTRUCTIONS abaixo)
+const TTS_INSTRUCTIONS = 'Fale em português brasileiro (pt-BR), com pronúncia natural e clara.';
 const MAX_CHARS_PER_REQUEST = 700;
 
 // Estado por servidor: conexão de voz, player e fila de falas
@@ -64,6 +66,7 @@ async function fetchSpeechPcm(text) {
             model: TTS_MODEL,
             input: text,
             voice: TTS_VOICE,
+            instructions: TTS_INSTRUCTIONS,
             response_format: 'pcm',
         }),
     });
