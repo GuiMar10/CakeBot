@@ -1,0 +1,23 @@
+{
+  "name": "cakebot",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "devStart": "nodemon index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@discordjs/opus": "^0.11.0",
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.14.1",
+    "discord.js-commando": "^0.12.3",
+    "dotenv": "^16.3.1",
+    "gpt4all": "^2.2.0",
+    "libsodium-wrappers": "^0.8.4",
+    "nodemon": "^3.0.2"
+  }
+}
