@@ -228,6 +228,8 @@ function attachChatListener(client) {
     chatListenerAttached = true;
     client.on(Events.MessageCreate, async (message) => {
         if (message.author.bot || !message.content.trim()) return;
+        // Menção ao bot é pergunta pro /perguntar (que responde por voz ele mesmo): não ler em voz alta também
+        if (message.mentions?.users?.has(client.user?.id)) return;
         if (message.content.startsWith('/') || message.content.startsWith('+')) return;
         const state = guildStates.get(message.guildId);
         if (!state?.connection || !state.speakChat) return;
@@ -356,3 +358,9 @@ module.exports = {
         );
     },
 };
+
+// Helpers reaproveitados pelo /perguntar para responder por voz no canal de voz
+module.exports.getState = getState;
+module.exports.joinUserVoiceChannel = joinUserVoiceChannel;
+module.exports.enqueue = enqueue;
+module.exports.attachChatListener = attachChatListener;

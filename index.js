@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, Collection, Events } = require('discord.js');
+const { Client, GatewayIntentBits, Collection, Events, MessageFlags } = require('discord.js');
 require('dotenv').config();
 
 const token = process.env.TOKEN;
@@ -68,6 +68,15 @@ client.on(Events.InteractionCreate, async interaction => {
 });
 
 client.on('messageCreate', async message => {
+    // Menção ao bot = pergunta pro /perguntar (texto ou voz, conforme o canal)
+    const perguntar = client.commands.get('perguntar');
+    if (perguntar?.handleMention) {
+        try {
+            if (await perguntar.handleMention(message)) return;
+        } catch (error) {
+            console.error('[perguntar]', error);
+        }
+    }
     mescontent = message.content
     if (!message.author.bot) {
         if (mescontent.includes('+apagar ')) {
