@@ -11,6 +11,8 @@ const {
     entersState,
 } = require('@discordjs/voice');
 const { Readable } = require('node:stream');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // --- Configuração do TTS (OpenRouter) ---
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/audio/speech';
@@ -22,6 +24,9 @@ const TTS_MODELS = [
         // Sem voice/instructions: o endpoint não publica lista de vozes
         // e usa a voz padrão do modelo (omitir; string vazia é rejeitada).
         // A língua é detectada do texto, então pt-BR sai naturalmente.
+        // Único modelo com clonagem: só pro CLONE_USER_ID a voz é clonada
+        // do ref.wav (ver input_references em fetchSpeechPcm).
+        supportsVoiceCloning: true,
     },
     {
         model: 'qwen/qwen-audio-3.1-tts-flash',
@@ -31,6 +36,32 @@ const TTS_MODELS = [
     },
 ];
 const MAX_CHARS_PER_REQUEST = 700;
+
+// --- Clonagem de voz no S3 (só para um usuário específico) ---
+// Quando quem envia a fala é o CLONE_USER_ID, o S3 recebe o ref.wav como
+// referência (input_references) e clona essa voz. Para qualquer outro
+// usuário nada muda: o S3 usa a voz padrão dele.
+const CLONE_USER_ID = '597471429826707467';
+const CLONE_REFERENCE_PATH = path.join(__dirname, '..', '..', 'voice', 'ref.wav');
+// Transcrição do que é falado no ref.wav (atualizar se o arquivo mudar).
+const CLONE_REFERENCE_TRANSCRIPT = 'Isso é um teste testando. Eu estou gravando agora a minha voz para testar se o microfone está funcionando. E agora eu espero que a minha voz esteja funcionando bem.';
+let cloneReferencePromise = null;
+
+// Lê o ref.wav uma vez (cacheado) e devolve como data URI base64.
+// Se o arquivo faltar, loga o erro e devolve null: a fala sai com a voz
+// padrão do S3 em vez de falhar.
+function loadCloneReference() {
+    if (!cloneReferencePromise) {
+        cloneReferencePromise = fs.promises
+            .readFile(CLONE_REFERENCE_PATH)
+            .then((buf) => `data:audio/wav;base64,${buf.toString('base64')}`)
+            .catch((err) => {
+                console.error(`[falar] não consegui ler ${CLONE_REFERENCE_PATH} para clonar a voz:`, err.message);
+                return null;
+            });
+    }
+    return cloneReferencePromise;
+}
 
 // Estado por servidor: conexão de voz, player e fila de falas
 const guildStates = new Map();
@@ -65,13 +96,18 @@ function splitText(text, max = MAX_CHARS_PER_REQUEST) {
 
 // Pede o áudio (PCM s16le) de um trecho de texto ao OpenRouter.
 // Tenta os modelos de TTS_MODELS em ordem até um responder com áudio.
-async function fetchSpeechPcm(text) {
+// Se speakerId for o CLONE_USER_ID, o modelo S3 recebe o ref.wav em
+// input_references e clona essa voz; o fallback não recebe referência.
+async function fetchSpeechPcm(text, speakerId = null) {
     const apiKey = process.env.OPENROUTER_KEY || process.env.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error('OPENROUTER_KEY não encontrada no .env');
 
     let lastError;
-    for (const [index, { model, voice, instructions }] of TTS_MODELS.entries()) {
+    for (const [index, { model, voice, instructions, supportsVoiceCloning }] of TTS_MODELS.entries()) {
         try {
+            const cloneData = supportsVoiceCloning && speakerId === CLONE_USER_ID
+                ? await loadCloneReference()
+                : null;
             const response = await fetch(OPENROUTER_URL, {
                 method: 'POST',
                 headers: {
@@ -83,6 +119,12 @@ async function fetchSpeechPcm(text) {
                     input: text,
                     ...(voice ? { voice } : {}),
                     ...(instructions ? { instructions } : {}),
+                    ...(cloneData ? {
+                        input_references: [
+                            { type: 'input_audio', input_audio: { data: cloneData } },
+                            { type: 'text', text: CLONE_REFERENCE_TRANSCRIPT },
+                        ],
+                    } : {}),
                     response_format: 'pcm',
                 }),
             });
@@ -151,7 +193,7 @@ async function processQueue(state) {
             for (const chunk of splitText(item.text)) {
                 if (!state.connection) break;
                 try {
-                    const { pcm, rate } = await fetchSpeechPcm(chunk);
+                    const { pcm, rate } = await fetchSpeechPcm(chunk, item.speakerId);
                     if (!state.connection) break;
                     const resource = createAudioResource(
                         Readable.from([to48kStereo(pcm, rate)]),
@@ -178,7 +220,7 @@ async function processQueue(state) {
 
 function enqueue(state, text, speakerId = null) {
     state.lastSpeakerId = speakerId;
-    state.queue.push({ text });
+    state.queue.push({ text, speakerId });
     processQueue(state).catch((err) => console.error('[falar]', err));
 }
 
