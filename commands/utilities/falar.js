@@ -27,6 +27,8 @@ const TTS_MODELS = [
         // Único modelo com clonagem: a voz dele é a clonada do ref.wav
         // (ver input_references em fetchSpeechPcm), para todos.
         supportsVoiceCloning: true,
+        // Entende as marcações de emoção entre colchetes ([happy], [sad]...)
+        supportsEmotionTags: true,
     },
     {
         model: 'qwen/qwen-audio-3.1-tts-flash',
@@ -101,11 +103,16 @@ async function fetchSpeechPcm(text) {
     if (!apiKey) throw new Error('OPENROUTER_KEY não encontrada no .env');
 
     let lastError;
-    for (const [index, { model, voice, instructions, supportsVoiceCloning }] of TTS_MODELS.entries()) {
+    for (const [index, { model, voice, instructions, supportsVoiceCloning, supportsEmotionTags }] of TTS_MODELS.entries()) {
         try {
             const cloneData = supportsVoiceCloning
                 ? await loadCloneReference()
                 : null;
+            // As marcações de emoção ([happy], [feliz]...) só fazem sentido
+            // no Fish; nos outros modelos elas seriam lidas em voz alta.
+            const speechText = supportsEmotionTags
+                ? text
+                : text.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
             const response = await fetch(OPENROUTER_URL, {
                 method: 'POST',
                 headers: {
@@ -114,7 +121,7 @@ async function fetchSpeechPcm(text) {
                 },
                 body: JSON.stringify({
                     model,
-                    input: text,
+                    input: speechText,
                     ...(voice ? { voice } : {}),
                     ...(instructions ? { instructions } : {}),
                     ...(cloneData ? {

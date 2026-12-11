@@ -36,6 +36,11 @@ function splitForDiscord(text, max = MAX_DISCORD_LENGTH) {
     return parts.filter(Boolean);
 }
 
+// Tira as marcações de emoção ([happy], [feliz]...) quando a resposta vai para texto
+function stripEmotionTags(text) {
+    return text.replace(/\s*\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 async function askModel(question, { voice = false } = {}) {
     const apiKey = process.env.OPENROUTER_KEY || process.env.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error('OPENROUTER_KEY não encontrada no .env');
@@ -43,8 +48,8 @@ async function askModel(question, { voice = false } = {}) {
     // Por voz a resposta vai ser lida em voz alta: curta e em frases faláveis.
     // Em texto pode ser uma resposta completa (em markdown do Discord).
     const system = voice
-        ? 'Você é o CakeBot, um bot de Discord. Responda em português brasileiro, de forma breve e natural para ser lida em voz alta em um canal de voz: no máximo 2 ou 3 frases curtas, sem markdown, sem listas e sem links.'
-        : 'Você é o CakeBot, um bot de Discord. Responda em português brasileiro, de forma útil e direta. Pode usar formatação simples do Discord (negrito, listas curtas), mas nada de respostas gigantes: no máximo uns 1800 caracteres.';
+        ? 'Você é o PitaBot, um bot de Discord. Responda em português brasileiro, de forma breve e natural para ser lida em voz alta em um canal de voz: no máximo 2 ou 3 frases curtas, sem markdown, sem listas e sem links. Para dar entonação à fala, use marcações de emoção do modelo de voz entre colchetes, logo antes da frase afetada — ex.: [happy] (feliz), [excited] (animado), [sad] (triste), [calm] (calmo), [surprised] (surpreso), [curious] (curioso), [softly] (suave), [laughing] (rindo), [sighing] (suspirando). Use no máximo 1 ou 2 marcações no total, só quando combinarem com o tom da resposta.'
+        : 'Você é o PitaBot, um bot de Discord. Responda em português brasileiro, de forma útil e direta. Pode usar formatação simples do Discord (negrito, listas curtas), mas nada de respostas gigantes: no máximo uns 1800 caracteres. Não use marcações de emoção entre colchetes (tipo [feliz]) — essas são só para as respostas por voz.';
 
     const response = await fetch(OPENROUTER_URL, {
         method: 'POST',
@@ -132,7 +137,7 @@ async function handleMention(message) {
         }
     }
 
-    const chunks = splitForDiscord(answer);
+    const chunks = splitForDiscord(voice ? stripEmotionTags(answer) : answer);
     if (thinking) {
         await thinking.edit(chunks[0]);
     } else {
@@ -147,7 +152,7 @@ async function handleMention(message) {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('perguntar')
-        .setDescription('Pergunta ao CakeBot (DeepSeek) — do chat de um canal de voz, ele responde falando!')
+        .setDescription('Pergunta ao PitaBot (DeepSeek) — do chat de um canal de voz, ele responde falando!')
         .addStringOption((opt) =>
             opt
                 .setName('pergunta')
@@ -184,7 +189,7 @@ module.exports = {
             }
         }
 
-        const chunks = splitForDiscord(answer);
+        const chunks = splitForDiscord(voice ? stripEmotionTags(answer) : answer);
         await interaction.editReply(chunks[0]);
         for (const chunk of chunks.slice(1)) {
             await interaction.followUp(chunk);

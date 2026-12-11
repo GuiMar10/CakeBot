@@ -3,7 +3,7 @@ const { SlashCommandBuilder } = require('discord.js');
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('vidente')
-        .setDescription('Cake responde sua pergunta!'),
+        .setDescription('Pita responde sua pergunta!'),
     async execute(interaction) {
         var random = Math.floor(Math.random() * 4);
         var respostasvidente = ['Provavelmente sim', 'Sim', 'Provavelmente não', 'Não'];
